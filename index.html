@@ -82,7 +82,7 @@ function seed(){return {goal:2,books:[
 {id:3,title:"銀河鉄道の夜",author:"宮沢賢治",pages:150,cur:0,status:"want",rating:0,color:COLORS[2],sessions:[],notes:[]}]}}
 function load(){try{const j=JSON.parse(localStorage.getItem(K));if(j&&j.books)return j}catch(e){}return seed()}
 function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
-let S=load(),V={tab:"shelf",f:"reading",open:null,add:false,mo:0,series:null,pre:null},T=null,tick=null;
+let S=load();S.set=S.set||{vault:"",folder:"books"};let V={tab:"shelf",f:"reading",open:null,add:false,mo:0,series:null,pre:null},T=null,tick=null;
 const $=id=>document.getElementById(id);
 const book=id=>S.books.find(b=>b.id===id);
 const pct=b=>b.pages?Math.min(100,Math.round(b.cur/b.pages*100)):0;
@@ -161,9 +161,13 @@ function detailView(b){
  <label>読書時間（分）</label><input id="lm" type="number" min="0" inputmode="numeric" value="${T&&T.min?T.min:""}">
  <label>読んだところまで（ページ）</label><input id="lp" type="number" min="0" inputmode="numeric" value="${b.cur||""}">
  <button class="btn g" style="margin-top:12px;width:100%" onclick="logS(${b.id})">この内容で記録</button></div>
+ <h2>感想</h2><div class="card"><textarea rows="4" placeholder="この本の感想" onchange="setReview(${b.id},this.value)">${esc(b.review||"")}</textarea></div>
  <h2>メモ・引用</h2><div class="card"><textarea id="nt" rows="3" placeholder="心に残った一文や感想"></textarea>
  <button class="btn g" style="margin-top:8px" onclick="addNote(${b.id})">メモを追加</button>
  ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div>${esc(n.text).replace(/\n/g,"<br>")}</div><div class="sub">${n.d}${n.pg?`・p.${n.pg}`:""} <button class="x" onclick="delNote(${b.id},${b.notes.length-1-i})">削除</button></div></div>`).join("")}</div>
+ <div class="card"><div class="row"><b class="sp">Obsidian</b><span class="sub">${b.exp?"最終書き出し "+b.exp:"未書き出し"}</span></div>
+ <button class="btn" style="width:100%;margin-top:10px" onclick="toObsidian(${b.id})">Obsidianに書き出し</button>
+ <div class="sub" style="margin-top:6px">${esc(S.set.folder||"books")}/${esc(safeName(b.title))}.md に保存します。同名のファイルがある場合は上書きされます。</div><div id="exm" class="sub" style="margin-top:6px"></div></div>
  <button class="btn d" onclick="delBook(${b.id})">この本を削除</button>`;
 }
 const fmt=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,"0")).join(":");
@@ -207,6 +211,9 @@ function statsView(){
  <div class="card"><div class="row"><b>今月の目標</b><span class="sp"></span><span class="sub">${done} / ${g} 冊</span></div>
  <div class="pg" style="height:8px"><span style="width:${Math.min(100,done/g*100)}%"></span></div>
  <div class="row" style="margin-top:10px"><span class="sub sp">目標冊数</span><button class="btn g" onclick="goal(-1)">－</button><button class="btn g" onclick="goal(1)">＋</button></div></div>
+ <div class="card"><b>Obsidian設定</b>
+ <label>Vault名</label><input value="${esc(S.set.vault)}" placeholder="例：MyVault" onchange="setSet('vault',this.value)">
+ <label>保存フォルダ</label><input value="${esc(S.set.folder)}" onchange="setSet('folder',this.value)"></div>
  <div class="card"><b>バックアップ</b><div class="sub" style="margin:4px 0 10px">記録はこの端末のブラウザ内にだけ保存されています。ときどき書き出しておくと安心です。</div>
  <div class="row"><button class="btn sp" onclick="exportData()">書き出し</button><label class="btn g sp" style="margin:0;font-size:16px;text-align:center;color:var(--tx);cursor:pointer">復元<input type="file" accept=".json,application/json" hidden onchange="importFile(this.files[0])"></label></div>
  <div id="bkm" class="sub" style="margin-top:8px"></div>
@@ -233,7 +240,7 @@ function restore(txt){
  try{
   const j=JSON.parse(txt);if(!j||!Array.isArray(j.books))throw 0;
   if(!confirm("現在の記録を、バックアップ（本"+j.books.length+"冊）の内容で置き換えますか？"))return;
-  S={goal:j.goal||1,books:j.books};save();V={tab:"stats",f:"reading",open:null,add:false,mo:0};render();
+  S={goal:j.goal||1,books:j.books,set:j.set||S.set};save();V={tab:"stats",f:"reading",open:null,add:false,mo:0};render();
  }catch(e){bm("バックアップとして読み込めませんでした。")}
 }
 async function importFile(f){if(f)restore(await f.text())}
@@ -326,6 +333,43 @@ async function scan(){
  }catch(e){stopScan();msg("カメラを使えませんでした。「写真から読み取る」か手入力をお使いください。")}
 }
 function stopScan(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;const v=$("vid");if(v)v.style.display="none"}
+/* ---- Obsidian書き出し ---- */
+const safeName=t=>(t||"無題").replace(/[\\\/:*?"<>|#^\[\]]/g,"-").replace(/\s+/g," ").trim().slice(0,100)||"無題";
+function setReview(id,v){book(id).review=v;save()}
+function setSet(k,v){S.set[k]=k==="folder"?(v.trim().replace(/^\/+|\/+$/g,"")||"books"):v.trim();save()}
+function mdOf(b){
+ const q=x=>JSON.stringify(String(x==null?"":x));
+ const mins=b.sessions.reduce((s,x)=>s+x.min,0);
+ const L=["---","title: "+q(b.title)];
+ if(b.author)L.push("author: "+q(b.author));
+ if(b.series)L.push("series: "+q(b.series));
+ if(b.vol)L.push("volume: "+b.vol);
+ if(b.isbn)L.push("isbn: "+q(b.isbn));
+ if(b.pages)L.push("pages: "+b.pages);
+ L.push("status: "+ST[b.status]);
+ if(b.rating)L.push("rating: "+b.rating);
+ if(b.fin)L.push("finished: "+b.fin);
+ if(mins)L.push("reading_minutes: "+mins);
+ L.push("tags:","  - book","---","","# "+b.title,"");
+ if(b.author)L.push("- 著者: "+b.author);
+ if(b.series)L.push("- シリーズ: "+b.series+(b.vol?" "+b.vol+"巻":""));
+ L.push("- 進捗: "+b.cur+(b.pages?" / "+b.pages:"")+" ページ");
+ if(b.rating)L.push("- 評価: "+"★".repeat(b.rating));
+ if(b.review&&b.review.trim())L.push("","## 感想","",b.review.trim());
+ if(b.notes.length){L.push("","## メモ・引用","");b.notes.forEach(n=>{L.push("### "+n.d+(n.pg?" · p."+n.pg:""),"");n.text.split("\n").forEach(x=>L.push("> "+x));L.push("")})}
+ return L.join("\n").replace(/\n+$/,"")+"\n";
+}
+function toObsidian(id){
+ const b=book(id);
+ if(!S.set.vault){const v=prompt("ObsidianのVault名を入力してください");if(!v||!v.trim())return;S.set.vault=v.trim();save()}
+ const md=mdOf(b),f=(S.set.folder||"books")+"/"+safeName(b.title);
+ let url="obsidian://new?vault="+encodeURIComponent(S.set.vault)+"&file="+encodeURIComponent(f)+"&overwrite=true";
+ const c=encodeURIComponent(md);
+ b.exp=today();save();
+ if(url.length+c.length<=7000){location.href=url+"&content="+c;render();return}
+ const u2=url+"&clipboard";
+ navigator.clipboard.writeText(md).then(()=>{const e=$("exm");if(e)e.innerHTML="内容が長いため、Markdownをコピーしました。<a href=\""+esc(u2)+"\" style=\"color:var(--ac)\">ここをタップ</a>してObsidianで保存してください。"},()=>{const e=$("exm");if(e)e.textContent="コピーに失敗しました。内容が長すぎるため、書き出せませんでした。"});
+}
 render();
 </script>
 </body>
