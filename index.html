@@ -166,8 +166,9 @@ function detailView(b){
  <button class="btn g" style="margin-top:8px" onclick="addNote(${b.id})">メモを追加</button>
  ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div>${esc(n.text).replace(/\n/g,"<br>")}</div><div class="sub">${n.d}${n.pg?`・p.${n.pg}`:""} <button class="x" onclick="delNote(${b.id},${b.notes.length-1-i})">削除</button></div></div>`).join("")}</div>
  <div class="card"><div class="row"><b class="sp">Obsidian</b><span class="sub">${b.exp?"最終書き出し "+b.exp:"未書き出し"}</span></div>
- <button class="btn" style="width:100%;margin-top:10px" onclick="toObsidian(${b.id})">Obsidianに書き出し</button>
- <div class="sub" style="margin-top:6px">${esc(S.set.folder||"books")}/${esc(safeName(b.title))}.md に保存します。同名のファイルがある場合は上書きされます。</div><div id="exm" class="sub" style="margin-top:6px"></div></div>
+ <button class="btn" style="width:100%;margin-top:10px" onclick="toObsidian(${b.id})">${b.exp?"新しいメモ・感想を追記":"Obsidianに書き出し"}</button>
+ ${b.exp?`<button class="btn g" style="width:100%;margin-top:8px" onclick="toObsidian(${b.id},true)">全体を上書き更新</button>`:""}
+ <div class="sub" style="margin-top:6px">${esc(S.set.folder||"books")}/${esc(safeName(b.title))}.md ${b.exp?"へ、新しいメモ・感想だけを末尾に追記します。Obsidianで書き足した内容は残ります。「全体を上書き更新」は状態や評価の変更も反映しますが、Obsidian側の編集は消えます。":"を新規作成します。"}</div><div id="exm" class="sub" style="margin-top:6px"></div></div>
  <button class="btn d" onclick="delBook(${b.id})">この本を削除</button>`;
 }
 const fmt=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,"0")).join(":");
@@ -359,16 +360,32 @@ function mdOf(b){
  if(b.notes.length){L.push("","## メモ・引用","");b.notes.forEach(n=>{L.push("### "+n.d+(n.pg?" · p."+n.pg:""),"");n.text.split("\n").forEach(x=>L.push("> "+x));L.push("")})}
  return L.join("\n").replace(/\n+$/,"")+"\n";
 }
-function toObsidian(id){
- const b=book(id);
+function openObs(u){location.href=u}
+function appendOf(b){
+ const L=[],nn=b.notes.filter(n=>!n.x),rv=(b.review||"").trim();
+ if(rv&&rv!==(b.expRev||"").trim())L.push("","## 感想（"+today()+" 追記）","",rv);
+ if(nn.length){L.push("","## メモ・引用（"+today()+" 追記）","");nn.forEach(n=>{L.push("### "+n.d+(n.pg?" · p."+n.pg:""),"");n.text.split("\n").forEach(x=>L.push("> "+x));L.push("")})}
+ return L.length?L.join("\n").replace(/\n+$/,"")+"\n":"";
+}
+function toObsidian(id,full){
+ const b=book(id),say=t=>{const e=$("exm");if(e)e.innerHTML=t};
  if(!S.set.vault){const v=prompt("ObsidianのVault名を入力してください");if(!v||!v.trim())return;S.set.vault=v.trim();save()}
- const md=mdOf(b),f=(S.set.folder||"books")+"/"+safeName(b.title);
- let url="obsidian://new?vault="+encodeURIComponent(S.set.vault)+"&file="+encodeURIComponent(f)+"&overwrite=true";
+ if(b.exp&&b.expRev===undefined){b.notes.forEach(n=>{if(n.d<=b.exp)n.x=true});b.expRev=b.review||"";save()}
+ const create=!b.exp||full;let md;
+ if(create){
+  if(full&&!confirm("Obsidian側で直接書き足した内容は消えます。全体を上書きしますか？"))return;
+  md=mdOf(b);
+ }else{
+  md=appendOf(b);
+  if(!md)return say("追記する新しいメモ・感想はありません。");
+ }
+ const f=(S.set.folder||"books")+"/"+safeName(b.title);
+ const url="obsidian://new?vault="+encodeURIComponent(S.set.vault)+"&file="+encodeURIComponent(f)+(create?"&overwrite=true":"&append=true");
+ const mark=()=>{b.exp=today();b.expRev=b.review||"";b.notes.forEach(n=>n.x=true);save()};
  const c=encodeURIComponent(md);
- b.exp=today();save();
- if(url.length+c.length<=7000){location.href=url+"&content="+c;render();return}
+ if(url.length+c.length<=7000){mark();openObs(url+"&content="+c);render();return}
  const u2=url+"&clipboard";
- navigator.clipboard.writeText(md).then(()=>{const e=$("exm");if(e)e.innerHTML="内容が長いため、Markdownをコピーしました。<a href=\""+esc(u2)+"\" style=\"color:var(--ac)\">ここをタップ</a>してObsidianで保存してください。"},()=>{const e=$("exm");if(e)e.textContent="コピーに失敗しました。内容が長すぎるため、書き出せませんでした。"});
+ navigator.clipboard.writeText(md).then(()=>{mark();say("内容が長いため、Markdownをコピーしました。<a href=\""+esc(u2)+"\" style=\"color:var(--ac)\">ここをタップ</a>してObsidianで保存してください。")},()=>say("コピーに失敗しました。内容が長すぎるため、書き出せませんでした。"));
 }
 render();
 </script>
